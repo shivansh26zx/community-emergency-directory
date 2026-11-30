@@ -54,23 +54,24 @@ function initLeafletMap(defaultLat = 31.2530, defaultLng = 75.7037, defaultZoom 
     zoomControl: true
   }).setView([defaultLat, defaultLng], defaultZoom);
 
-  // Primary tile provider: CartoDB Voyager (high reliability, clean cartography)
-  const primaryTiles = L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+  // Primary tile provider: OpenStreetMap (100% Free, No API key required)
+  const osmTiles = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
-    subdomains: "abcd",
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+    subdomains: ["a", "b", "c"],
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
   }).addTo(mapInstance);
 
-  // Fallback tile provider: OpenStreetMap if Carto encounters issues
-  primaryTiles.on("tileerror", function() {
-    if (!mapInstance._osmFallbackAdded) {
-      mapInstance._osmFallbackAdded = true;
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution: '&copy; OpenStreetMap'
-      }).addTo(mapInstance);
-    }
+  // Alternative tile provider: Esri World Street Map (High reliability, clean GIS styling)
+  const esriTiles = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+    maxZoom: 19,
+    attribution: 'Tiles &copy; Esri'
   });
+
+  // Layer switcher control so user can toggle between OpenStreetMap and Esri Street view
+  L.control.layers({
+    "🗺️ OpenStreetMap": osmTiles,
+    "🏙️ Esri Street Map": esriTiles
+  }, null, { position: "topright" }).addTo(mapInstance);
 
   // Multiple invalidateSize triggers to ensure complete tile rendering
   setTimeout(() => { if (mapInstance) mapInstance.invalidateSize(); }, 200);
