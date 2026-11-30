@@ -1,15 +1,18 @@
 let mapInstance = null;
 let currentMarkers = [];
 let userLocationLayer = null;
+let mapInitAttempts = 0;
 
-// Configure Leaflet default icons to avoid CDN asset 404s
-if (typeof L !== "undefined" && L.Icon && L.Icon.Default) {
-  delete L.Icon.Default.prototype._getIconUrl;
-  L.Icon.Default.mergeOptions({
-    iconRetinaUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
-    iconUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
-    shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png"
-  });
+// Configure Leaflet default icons to avoid 404 errors in all environments (local & hosted)
+function setupLeafletIcons() {
+  if (typeof L !== "undefined" && L.Icon && L.Icon.Default) {
+    delete L.Icon.Default.prototype._getIconUrl;
+    L.Icon.Default.mergeOptions({
+      iconRetinaUrl: "css/images/marker-icon-2x.png",
+      iconUrl: "css/images/marker-icon.png",
+      shadowUrl: "css/images/marker-shadow.png"
+    });
+  }
 }
 
 // Initialize Leaflet map instance
@@ -17,15 +20,33 @@ function initLeafletMap(defaultLat = 31.2530, defaultLng = 75.7037, defaultZoom 
   const mapElement = document.getElementById("map");
   if (!mapElement) return;
 
-  // Guarantee explicit height
-  if (!mapElement.style.height && mapElement.clientHeight === 0) {
-    mapElement.style.height = "420px";
-  }
-
   if (mapInstance !== null) {
     mapInstance.invalidateSize();
     return;
   }
+
+  // If Leaflet library is still loading, retry gracefully
+  if (typeof L === "undefined") {
+    mapInitAttempts++;
+    if (mapInitAttempts < 12) {
+      setTimeout(() => initLeafletMap(defaultLat, defaultLng, defaultZoom), 200);
+      return;
+    }
+    // Safe iframe fallback if Leaflet fails to load (e.g. strict firewall or offline)
+    mapElement.innerHTML = `
+      <div class="p-3 text-center bg-white rounded border">
+        <h6 class="text-danger fw-bold mb-1">📍 Emergency Resource Location Hub</h6>
+        <p class="text-muted small mb-2">Displaying interactive map view (Civil Hospital Jalandhar Relief Hub):</p>
+        <iframe src="https://maps.google.com/maps?q=Civil%20Hospital%20Jalandhar&t=&z=13&ie=UTF8&iwloc=&output=embed" width="100%" height="340" style="border:0; border-radius:6px;" allowfullscreen></iframe>
+      </div>
+    `;
+    return;
+  }
+
+  setupLeafletIcons();
+
+  // Guarantee explicit height
+  mapElement.style.height = "420px";
 
   // Bind to div#map
   mapInstance = L.map("map", {
@@ -33,21 +54,29 @@ function initLeafletMap(defaultLat = 31.2530, defaultLng = 75.7037, defaultZoom 
     zoomControl: true
   }).setView([defaultLat, defaultLng], defaultZoom);
 
-  // High-reliability CartoDB Voyager map tiles with OpenStreetMap fallback
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+  // Primary tile provider: CartoDB Voyager (high reliability, clean cartography)
+  const primaryTiles = L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
     maxZoom: 19,
     subdomains: "abcd",
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
   }).addTo(mapInstance);
 
-  // Invalidate size once DOM settles to guarantee full tile rendering without grey boxes
-  setTimeout(() => {
-    if (mapInstance) {
-      mapInstance.invalidateSize();
+  // Fallback tile provider: OpenStreetMap if Carto encounters issues
+  primaryTiles.on("tileerror", function() {
+    if (!mapInstance._osmFallbackAdded) {
+      mapInstance._osmFallbackAdded = true;
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap'
+      }).addTo(mapInstance);
     }
-  }, 250);
+  });
 
-  // Handle browser window resize
+  // Multiple invalidateSize triggers to ensure complete tile rendering
+  setTimeout(() => { if (mapInstance) mapInstance.invalidateSize(); }, 200);
+  setTimeout(() => { if (mapInstance) mapInstance.invalidateSize(); }, 600);
+  setTimeout(() => { if (mapInstance) mapInstance.invalidateSize(); }, 1200);
+
   window.addEventListener("resize", () => {
     if (mapInstance) {
       mapInstance.invalidateSize();
@@ -57,7 +86,11 @@ function initLeafletMap(defaultLat = 31.2530, defaultLng = 75.7037, defaultZoom 
 
 // Clear old markers and redraw with filtered data
 function updateMapMarkers(resourceList) {
-  if (!mapInstance) return;
+  if (!mapInstance) {
+    // Retry when map completes initialization
+    setTimeout(() => updateMapMarkers(resourceList), 250);
+    return;
+  }
 
   // Remove existing pins from canvas
   currentMarkers.forEach(marker => mapInstance.removeLayer(marker));
@@ -158,31 +191,35 @@ function locateUserOnMap() {
         mapContainer.scrollIntoView({ behavior: "smooth", block: "center" });
       }
 
-      mapInstance.setView([userLat, userLng], 15, { animate: true });
+      if (mapInstance) {
+        mapInstance.setView([userLat, userLng], 15, { animate: true });
 
-      // Remove previous user location marker if any
-      if (userLocationLayer) {
-        mapInstance.removeLayer(userLocationLayer);
+        // Remove previous user location marker if any
+        if (userLocationLayer) {
+          mapInstance.removeLayer(userLocationLayer);
+        }
+
+        userLocationLayer = L.circleMarker([userLat, userLng], {
+          radius: 9,
+          fillColor: "#0d6efd",
+          color: "#ffffff",
+          weight: 3,
+          opacity: 1,
+          fillOpacity: 0.95
+        }).addTo(mapInstance)
+          .bindPopup("<div class='text-center p-1'><strong>📍 Your Current Location</strong><br><small class='text-muted'>Detected via GPS</small></div>")
+          .openPopup();
       }
-
-      userLocationLayer = L.circleMarker([userLat, userLng], {
-        radius: 9,
-        fillColor: "#0d6efd",
-        color: "#ffffff",
-        weight: 3,
-        opacity: 1,
-        fillOpacity: 0.95
-      }).addTo(mapInstance)
-        .bindPopup("<div class='text-center p-1'><strong>📍 Your Current Location</strong><br><small class='text-muted'>Detected via GPS</small></div>")
-        .openPopup();
     },
     (err) => {
       restoreBtn();
       alert("Could not detect GPS location (" + err.message + "). Centering on city relief hub.");
-      mapInstance.setView([31.2530, 75.7037], 13, { animate: true });
-      const mapContainer = document.getElementById("map");
-      if (mapContainer) {
-        mapContainer.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (mapInstance) {
+        mapInstance.setView([31.2530, 75.7037], 13, { animate: true });
+        const mapContainer = document.getElementById("map");
+        if (mapContainer) {
+          mapContainer.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
       }
     },
     { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }

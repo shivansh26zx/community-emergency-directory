@@ -10,9 +10,33 @@ function getStoredPin() {
   return DEFAULT_PIN;
 }
 
+// Memory session auth state for restricted environments (e.g. file:/// protocol)
+let inMemoryAuth = false;
+
+function isAuthSession() {
+  try {
+    return window.sessionStorage.getItem("adminAuthenticated") === "true";
+  } catch (e) {
+    return inMemoryAuth;
+  }
+}
+
+function setAuthSession(val) {
+  inMemoryAuth = !!val;
+  try {
+    if (val) {
+      window.sessionStorage.setItem("adminAuthenticated", "true");
+    } else {
+      window.sessionStorage.removeItem("adminAuthenticated");
+    }
+  } catch (e) {
+    // SessionStorage restricted on file://
+  }
+}
+
 // Check session authentication status
 function checkAdminAuth() {
-  const isAuthenticated = sessionStorage.getItem("adminAuthenticated") === "true";
+  const isAuthenticated = isAuthSession();
   const pinOverlay = document.getElementById("pinOverlay");
   const adminContent = document.getElementById("adminContent");
   const logoutBtn = document.getElementById("logoutBtn");
@@ -36,7 +60,7 @@ function checkAdminAuth() {
 
 // Lock / Logout portal
 function lockPortal() {
-  sessionStorage.removeItem("adminAuthenticated");
+  setAuthSession(false);
   showAlert("🔒 Admin session ended. Portal locked.", "info");
   checkAdminAuth();
 }
@@ -99,7 +123,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const pinError = document.getElementById("pinError");
 
       if (enteredPin === correctPin) {
-        sessionStorage.setItem("adminAuthenticated", "true");
+        setAuthSession(true);
         pinError.classList.add("d-none");
         checkAdminAuth();
       } else {

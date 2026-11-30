@@ -42,34 +42,77 @@ const initialResources = [
   }
 ];
 
+// In-memory fallback if localStorage is unavailable (e.g. file:/// protocol security restrictions)
+let inMemoryData = null;
+
+function isStorageAvailable() {
+  try {
+    const test = "__storage_test__";
+    window.localStorage.setItem(test, test);
+    window.localStorage.removeItem(test);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 // Initialize localStorage if keys do not already exist
 function initializeData() {
-  if (!localStorage.getItem("emergencyResources")) {
-    localStorage.setItem("emergencyResources", JSON.stringify(initialResources));
+  if (isStorageAvailable()) {
+    try {
+      if (!window.localStorage.getItem("emergencyResources")) {
+        window.localStorage.setItem("emergencyResources", JSON.stringify(initialResources));
+      }
+    } catch (e) {
+      console.warn("Storage init warning:", e);
+    }
+  } else if (!inMemoryData) {
+    inMemoryData = JSON.parse(JSON.stringify(initialResources));
   }
 }
 
 // Retrieve resources array from browser storage safely
 function getResources() {
   initializeData();
-  try {
-    const parsed = JSON.parse(localStorage.getItem("emergencyResources"));
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed;
+  if (isStorageAvailable()) {
+    try {
+      const stored = window.localStorage.getItem("emergencyResources");
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      }
+      window.localStorage.setItem("emergencyResources", JSON.stringify(initialResources));
+    } catch (e) {
+      console.warn("Storage read warning:", e);
     }
-  } catch (e) {
-    console.warn("Storage reset to default emergency data:", e);
+  } else if (inMemoryData && Array.isArray(inMemoryData) && inMemoryData.length > 0) {
+    return inMemoryData;
   }
-  localStorage.setItem("emergencyResources", JSON.stringify(initialResources));
-  return initialResources;
+  return JSON.parse(JSON.stringify(initialResources));
 }
 
 // Persist modified array back to localStorage
 function saveResources(resourcesArray) {
-  localStorage.setItem("emergencyResources", JSON.stringify(resourcesArray));
+  if (isStorageAvailable()) {
+    try {
+      window.localStorage.setItem("emergencyResources", JSON.stringify(resourcesArray));
+    } catch (e) {
+      console.warn("Storage save warning:", e);
+    }
+  }
+  inMemoryData = JSON.parse(JSON.stringify(resourcesArray));
 }
 
 // Restore default initial data
 function resetToDefaultData() {
-  localStorage.setItem("emergencyResources", JSON.stringify(initialResources));
+  if (isStorageAvailable()) {
+    try {
+      window.localStorage.setItem("emergencyResources", JSON.stringify(initialResources));
+    } catch (e) {
+      console.warn("Storage reset warning:", e);
+    }
+  }
+  inMemoryData = JSON.parse(JSON.stringify(initialResources));
 }
